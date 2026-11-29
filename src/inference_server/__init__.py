@@ -53,6 +53,9 @@ _MODEL_DIR = "/opt/ml/model"
 
 logger = logging.getLogger(__package__)
 
+#: MIME types werkzeug's form parser consumes, for which ``request.data`` is empty
+_FORM_MIMETYPES = frozenset({"multipart/form-data", "application/x-www-form-urlencoded"})
+
 
 class BatchStrategy(enum.Enum):
     """
@@ -108,12 +111,23 @@ def _handle_invocations(request: werkzeug.Request) -> werkzeug.Response:
     with codetiming.Timer(text="Invocation took {:.3f} seconds", logger=logger.debug):
         pm = inference_server._plugin.manager()
         # Deserialize HTTP body payload (bytes) into input features
-        data = pm.hook.input_fn(input_data=request.data, content_type=request.content_type)
+        data = pm.hook.input_fn(input_data=_request_body(request), content_type=request.content_type)
         # Then use the model to make a prediction
         prediction = pm.hook.predict_fn(data=data, model=_model())
         # Then serialize the data as bytes. This is often (but not necessarily) JSON bytes.
         prediction_bytes, content_type = pm.hook.output_fn(prediction=prediction, accept=request.accept_mimetypes)
         return werkzeug.Response(prediction_bytes, mimetype=content_type)
+
+
+def _request_body(request: werkzeug.Request) -> bytes:
+    """
+    Return the raw HTTP body, identical to ``request.data`` but skipping werkzeug's form parser for non-form payloads
+
+    :param request: HTTP request data
+    """
+    if request.mimetype in _FORM_MIMETYPES:
+        return request.data
+    return request.get_data()
 
 
 def _handle_ping(request: werkzeug.Request) -> werkzeug.Response:

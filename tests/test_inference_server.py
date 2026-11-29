@@ -108,6 +108,38 @@ def test_invocations():
     assert response.headers["Content-Type"] == "application/octet-stream"
 
 
+@pytest.mark.parametrize(
+    "content_type",
+    [
+        "application/json",
+        "application/json; charset=utf-8",
+        "text/csv",
+        "application/octet-stream",
+    ],
+)
+def test_invocations_non_form_body_passed_through(client, content_type):
+    """Non-form bodies reach input_fn as the raw request bytes"""
+    data = b'{"instances": [1, 2, 3]}'
+    response = client.post("/invocations", data=data, headers={"Content-Type": content_type})
+    assert response.data == data
+
+
+@pytest.mark.parametrize(
+    "content_type, data",
+    [
+        ("application/x-www-form-urlencoded", b"a=1&b=2"),
+        (
+            "multipart/form-data; boundary=XX",
+            b'--XX\r\nContent-Disposition: form-data; name="f"\r\n\r\nv\r\n--XX--\r\n',
+        ),
+    ],
+)
+def test_invocations_form_body_consumed_by_form_parser(client, content_type, data):
+    """Form bodies keep ``request.data`` semantics: werkzeug parses them, so input_fn receives empty bytes"""
+    response = client.post("/invocations", data=data, headers={"Content-Type": content_type})
+    assert response.data == b""
+
+
 def test_invocations_custom_model_dir(model_using_dir):
     """Test the default plugin (which passes through any input bytes) using low-level testing.post_invocations"""
     data = b"What's the shipping forecast for tomorrow"
